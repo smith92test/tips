@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据透视表工具</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --blue:      #2563eb;
+    --blue-dark: #1d4ed8;
+    --blue-light:#eff6ff;
+    --blue-mid:  #bfdbfe;
+    --gray-50:   #f9fafb;
+    --gray-100:  #f3f4f6;
+    --gray-200:  #e5e7eb;
+    --gray-300:  #d1d5db;
+    --gray-500:  #6b7280;
+    --gray-700:  #374151;
+    --gray-900:  #111827;
+    --green:     #059669;
+    --red:       #dc2626;
+    --orange:    #d97706;
+    --radius:    8px;
+    --shadow:    0 1px 3px rgba(0,0,0,.1), 0 1px 2px rgba(0,0,0,.06);
+    --shadow-md: 0 4px 6px rgba(0,0,0,.07), 0 2px 4px rgba(0,0,0,.06);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--gray-100);
+    color: var(--gray-900);
+    min-height: 100vh;
+  }
+
+  /* ── 顶栏 ── */
+  header {
+    background: var(--blue);
+    color: #fff;
+    padding: 0 24px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: var(--shadow-md);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  header svg { flex-shrink: 0; }
+  header h1 { font-size: 18px; font-weight: 600; letter-spacing: .3px; }
+  header .badge {
+    margin-left: auto;
+    font-size: 11px;
+    background: rgba(255,255,255,.2);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* ── 主体 ── */
+  main { max-width: 1900px; margin: 24px auto; padding: 0 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* ── 卡片 ── */
+  .card {
+    background: #fff;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .card-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--gray-200);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--gray-700);
+    background: var(--gray-50);
+  }
+  .card-header .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--blue);
+  }
+  .card-body { padding: 20px; }
+
+  /* ── 上传区 ── */
+  #drop-zone {
+    border: 2px dashed var(--gray-300);
+    border-radius: var(--radius);
+    padding: 32px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--blue);
+    background: var(--blue-light);
+  }
+  #drop-zone svg { color: var(--gray-300); margin-bottom: 10px; }
+  #drop-zone:hover svg, #drop-zone.drag-over svg { color: var(--blue); }
+  #drop-zone p { font-size: 14px; color: var(--gray-500); }
+  #drop-zone p strong { color: var(--blue); }
+  #drop-zone small { font-size: 12px; color: var(--gray-300); margin-top: 4px; display: block; }
+  #file-input { display: none; }
+
+  .file-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--blue-light);
+    border: 1px solid var(--blue-mid);
+    border-radius: var(--radius);
+    font-size: 13px;
+  }
+  .file-info .fname { font-weight: 600; color: var(--blue-dark); }
+  .file-info .fmeta { color: var(--gray-500); }
+  .file-info .clear-btn {
+    margin-left: auto;
+    cursor: pointer;
+    color: var(--gray-500);
+    background: none;
+    border: none;
+    font-size: 18px;
+    line-height: 1;
+    padding: 0 4px;
+  }
+  .file-info .clear-btn:hover { color: var(--red); }
+
+  /* sheet 选择 */
+  .sheet-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    font-size: 13px;
+  }
+  .sheet-row label { color: var(--gray-700); font-weight: 500; white-space: nowrap; }
+  .sheet-row select {
+    flex: 1;
+    max-width: 280px;
+    padding: 6px 10px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+  }
+  .sheet-row select:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-mid); }
+
+  /* ── 配置区 ── */
+  .config-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 768px) { .config-grid { grid-template-columns: 1fr; } }
+
+  .dim-box {
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .dim-box-header {
+    padding: 8px 14px;
+    background: var(--gray-50);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gray-700);
+    border-bottom: 1px solid var(--gray-200);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dim-box-header .tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+  .tag-row  { background: #dbeafe; color: #1d4ed8; }
+  .tag-col  { background: #fce7f3; color: #9d174d; }
+  .tag-val  { background: #d1fae5; color: #065f46; }
+  .tag-filt { background: #fef3c7; color: #92400e; }
+
+  .field-list {
+    padding: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 52px;
+  }
+  .field-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    transition: all .15s;
+    user-select: none;
+  }
+  .field-chip input[type=checkbox] { width: 13px; height: 13px; accent-color: var(--blue); cursor: pointer; }
+  .field-chip.chip-row  { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+  .field-chip.chip-row:hover  { background: #dbeafe; }
+  .field-chip.chip-row.active  { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .field-chip.chip-col  { background: #fdf2f8; border-color: #fbcfe8; color: #9d174d; }
+  .field-chip.chip-col:hover  { background: #fce7f3; }
+  .field-chip.chip-col.active  { background: #db2777; border-color: #db2777; color: #fff; }
+  .field-chip.chip-val  { background: #f0fdf4; border-color: #a7f3d0; color: #065f46; }
+  .field-chip.chip-val:hover  { background: #d1fae5; }
+  .field-chip.chip-val.active  { background: #059669; border-color: #059669; color: #fff; }
+
+  /* 值字段区 */
+  .val-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+  }
+  .val-row label { font-size: 12px; color: var(--gray-700); font-weight: 500; }
+  .val-row select {
+    padding: 5px 8px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 12px;
+    outline: none;
+  }
+  .val-row select:focus { border-color: var(--blue); }
+
+  /* 筛选区 */
+  #filter-area { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .filter-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .filter-item label { font-size: 12px; font-weight: 500; color: var(--gray-700); min-width: 60px; }
+  .filter-item select, .filter-item input {
+    padding: 5px 8px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 12px;
+    outline: none;
+  }
+  .filter-item select:focus, .filter-item input:focus { border-color: var(--orange); }
+  .filter-item .rm-filter {
+    background: none;
+    border: none;
+    color: var(--gray-300);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+  }
+  .filter-item .rm-filter:hover { color: var(--red); }
+  #add-filter-btn {
+    align-self: flex-start;
+    font-size: 12px;
+    color: var(--orange);
+    background: none;
+    border: 1px dashed var(--orange);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  #add-filter-btn:hover { background: #fef3c7; }
+
+  /* ── 操作栏 ── */
+  .action-bar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    transition: all .15s;
+  }
+  .btn-primary { background: var(--blue); color: #fff; }
+  .btn-primary:hover { background: var(--blue-dark); }
+  .btn-secondary { background: var(--gray-100); color: var(--gray-700); border: 1px solid var(--gray-300); }
+  .btn-secondary:hover { background: var(--gray-200); }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-green:hover { background: #047857; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── 表格上方筛选栏 ── */
+  #table-filters {
+    display: none;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  #table-filters.visible { display: flex; }
+  .tf-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    background: var(--gray-50);
+    border-bottom: 1px solid var(--gray-200);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gray-700);
+    cursor: pointer;
+    user-select: none;
+  }
+  .tf-header:hover { background: var(--gray-100); }
+  .tf-header .tf-toggle { font-size: 11px; color: var(--gray-500); }
+  .tf-body {
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+    background: #fff;
+  }
+  .tf-body.collapsed { display: none; }
+  .tf-item { display: flex; flex-direction: column; gap: 4px; }
+  .tf-item label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--gray-500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tf-item select {
+    padding: 5px 7px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 12px;
+    outline: none;
+    background: #fff;
+    width: 100%;
+  }
+  .tf-item select:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-mid); }
+  .tf-item select.active { border-color: var(--blue); background: var(--blue-light); }
+  .tf-num-wrap { display: flex; align-items: center; gap: 4px; }
+  .tf-num-wrap input {
+    flex: 1;
+    padding: 5px 7px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 12px;
+    outline: none;
+    min-width: 0;
+  }
+  .tf-num-wrap input:focus { border-color: var(--blue); }
+  .tf-num-wrap input.active { border-color: var(--blue); background: var(--blue-light); }
+  .tf-num-wrap span { font-size: 11px; color: var(--gray-300); flex-shrink: 0; }
+  .tf-reset-row {
+    padding: 8px 14px;
+    background: var(--gray-50);
+    border-top: 1px solid var(--gray-200);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tf-reset-btn {
+    font-size: 12px;
+    color: var(--red);
+    background: none;
+    border: 1px solid var(--gray-200);
+    border-radius: 6px;
+    padding: 3px 10px;
+    cursor: pointer;
+  }
+  .tf-reset-btn:hover { background: #fee2e2; border-color: var(--red); }
+  .tf-active-count { font-size: 11px; color: var(--gray-500); }
+
+  /* ── 搜索 & 下载栏 ── */
+  .result-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 200px;
+    max-width: 360px;
+  }
+  .search-wrap svg {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gray-300);
+    pointer-events: none;
+  }
+  #search-input {
+    width: 100%;
+    padding: 7px 10px 7px 34px;
+    border: 1px solid var(--gray-300);
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+  }
+  #search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-mid); }
+  .result-info { font-size: 12px; color: var(--gray-500); margin-left: auto; }
+
+  /* ── 透视表格 ── */
+  #table-wrap {
+    overflow: auto;
+    max-height: 600px;
+    border-radius: var(--radius);
+    border: 1px solid var(--gray-200);
+  }
+  #pivot-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  #pivot-table th, #pivot-table td {
+    padding: 8px 14px;
+    border: 1px solid var(--gray-200);
+    text-align: center;
+  }
+  #pivot-table thead th {
+    background: #1e40af;
+    color: #fff;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  #pivot-table thead tr:not(:first-child) th {
+    background: #2563eb;
+  }
+  /* 行头 */
+  #pivot-table tbody td.row-header {
+    background: #eff6ff;
+    color: #1e40af;
+    font-weight: 600;
+    text-align: left;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-right: 2px solid #bfdbfe;
+  }
+  /* 数据单元格 */
+  #pivot-table tbody tr:nth-child(even) td:not(.row-header):not(.total-cell) {
+    background: #f9fafb;
+  }
+  /* 合计行 */
+  #pivot-table tbody tr.total-row td {
+    background: #fef3c7;
+    font-weight: 700;
+    color: #92400e;
+    border-top: 2px solid #fcd34d;
+  }
+  #pivot-table tbody tr.total-row td.row-header {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  /* 合计列 */
+  #pivot-table td.total-cell {
+    background: #fef9ee;
+    font-weight: 700;
+    color: #92400e;
+    border-left: 2px solid #fcd34d;
+  }
+  #pivot-table tr.total-row td.total-cell {
+    background: #fbbf24;
+    color: #fff;
+  }
+  /* 搜索高亮隐藏 */
+  #pivot-table tbody tr.hidden { display: none; }
+
+  /* ── 空态 & 加载 ── */
+  .empty-state {
+    text-align: center;
+    padding: 48px 20px;
+    color: var(--gray-300);
+  }
+  .empty-state svg { margin-bottom: 12px; }
+  .empty-state p { font-size: 14px; }
+
+  /* ── 统计卡片 ── */
+  .stat-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 4px;
+  }
+  .stat-card {
+    background: #fff;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    text-align: center;
+  }
+  .stat-card .sv { font-size: 22px; font-weight: 700; color: var(--blue); }
+  .stat-card .sl { font-size: 11px; color: var(--gray-500); margin-top: 2px; }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--gray-900);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all .25s;
+    pointer-events: none;
+    z-index: 999;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ── 加载遮罩 ── */
+  #loading {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(255,255,255,.7);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    color: var(--blue);
+    gap: 10px;
+  }
+  #loading.show { display: flex; }
+  .spinner {
+    width: 22px; height: 22px;
+    border: 3px solid var(--blue-mid);
+    border-top-color: var(--blue);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
+  </svg>
+  <h1>数据透视表工具</h1>
+  <span class="badge">支持 xlsx / xls / csv</span>
+</header>
+
+<main>
+  <!-- 上传区 -->
+  <div class="card">
+    <div class="card-header"><span class="dot"></span>上传数据文件</div>
+    <div class="card-body">
+      <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <p><strong>点击上传</strong>或拖拽文件到此处</p>
+        <small>支持 .xlsx .xls .csv 格式</small>
+      </div>
+      <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+      <div id="file-info-area"></div>
+    </div>
+  </div>
+
+  <!-- 配置区 -->
+  <div class="card" id="config-card" style="display:none">
+    <div class="card-header"><span class="dot" style="background:#059669"></span>透视配置</div>
+    <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+
+      <div class="config-grid">
+        <!-- 行维度 -->
+        <div class="dim-box">
+          <div class="dim-box-header">
+            <span class="tag tag-row">行</span>行维度（可多选）
+          </div>
+          <div class="field-list" id="row-fields"></div>
+        </div>
+        <!-- 列维度 -->
+        <div class="dim-box">
+          <div class="dim-box-header">
+            <span class="tag tag-col">列</span>列维度（可多选）
+          </div>
+          <div class="field-list" id="col-fields"></div>
+        </div>
+      </div>
+
+      <!-- 值字段 -->
+      <div class="dim-box">
+        <div class="dim-box-header"><span class="tag tag-val">值</span>值字段与聚合方式</div>
+        <div class="val-row" id="val-area">
+          <label>字段：</label>
+          <select id="val-field"></select>
+          <label>聚合：</label>
+          <select id="agg-func">
+            <option value="sum">求和</option>
+            <option value="count">计数</option>
+            <option value="avg">平均值</option>
+            <option value="max">最大值</option>
+            <option value="min">最小值</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 筛选 -->
+      <div class="dim-box">
+        <div class="dim-box-header"><span class="tag tag-filt">筛</span>数据筛选</div>
+        <div id="filter-area">
+          <button id="add-filter-btn" onclick="addFilter()">+ 添加筛选条件</button>
+        </div>
+      </div>
+
+      <!-- 操作按钮 -->
+      <div class="action-bar">
+        <button class="btn btn-primary" onclick="buildPivot()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          生成透视表
+        </button>
+        <button class="btn btn-secondary" onclick="resetConfig()">重置配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 统计卡片 -->
+  <div id="stat-area" style="display:none">
+    <div class="stat-cards" id="stat-cards"></div>
+  </div>
+
+  <!-- 结果区 -->
+  <div class="card" id="result-card" style="display:none">
+    <div class="card-header"><span class="dot" style="background:#d97706"></span>透视结果</div>
+    <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+      <!-- 列筛选区 -->
+      <div id="table-filters">
+        <div class="tf-header" onclick="toggleTableFilters()">
+          <span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-2px;margin-right:5px"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            列筛选
+            <span id="tf-active-count" class="tf-active-count"></span>
+          </span>
+          <span class="tf-toggle" id="tf-toggle-label">收起 ▲</span>
+        </div>
+        <div class="tf-body" id="tf-body"></div>
+        <div class="tf-reset-row">
+          <button class="tf-reset-btn" onclick="resetTableFilters()">清除所有筛选</button>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div class="search-wrap">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input type="text" id="search-input" placeholder="搜索行内容…" oninput="filterTable()">
+        </div>
+        <button class="btn btn-green" onclick="downloadExcel()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          下载 Excel
+        </button>
+        <span class="result-info" id="result-info"></span>
+      </div>
+      <div id="table-wrap">
+        <div class="empty-state">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
+          </svg>
+          <p>点击「生成透视表」查看结果</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+<div id="loading"><div class="spinner"></div>处理中…</div>
+
+<script>
+// ────────────────────────────────────────────────────────────
+//  全局状态
+// ────────────────────────────────────────────────────────────
+let rawData   = [];   // 当前工作表数据（数组对象）
+let allFields = [];   // 字段名列表
+let workbook  = null; // SheetJS workbook
+let filterCount = 0;
+let tfCollapsed = false; // 列筛选区折叠状态
+
+// 当前透视参数（列筛选变化时重新计算用）
+let currentPivotParams = null;
+
+// ────────────────────────────────────────────────────────────
+//  工具函数
+// ────────────────────────────────────────────────────────────
+function showToast(msg, dur = 2500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dur);
+}
+function showLoading(v) {
+  document.getElementById('loading').classList.toggle('show', v);
+}
+function fmtNum(n) {
+  if (n == null || n === '') return '—';
+  if (typeof n === 'number') {
+    if (!Number.isInteger(n)) return n.toLocaleString('zh-CN', {maximumFractionDigits: 2});
+    return n.toLocaleString('zh-CN');
+  }
+  return n;
+}
+
+// ────────────────────────────────────────────────────────────
+//  文件上传
+// ────────────────────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['xlsx','xls','csv'].includes(ext)) { showToast('仅支持 xlsx / xls / csv 格式'); return; }
+  showLoading(true);
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      workbook = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+      renderFileInfo(file, workbook);
+      loadSheet(workbook.SheetNames[0]);
+    } catch(err) {
+      showToast('文件解析失败：' + err.message);
+    } finally {
+      showLoading(false);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderFileInfo(file, wb) {
+  const area = document.getElementById('file-info-area');
+  const kb = (file.size / 1024).toFixed(1);
+  area.innerHTML = `
+    <div class="file-info" style="margin-top:12px">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2">
+        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+      </svg>
+      <div>
+        <div class="fname">${file.name}</div>
+        <div class="fmeta">${kb} KB · ${wb.SheetNames.length} 个工作表</div>
+      </div>
+      <button class="clear-btn" onclick="clearFile()" title="移除文件">×</button>
+    </div>
+    ${wb.SheetNames.length > 1 ? `
+    <div class="sheet-row">
+      <label>选择工作表：</label>
+      <select id="sheet-select" onchange="loadSheet(this.value)">
+        ${wb.SheetNames.map(n => `<option value="${n}">${n}</option>`).join('')}
+      </select>
+    </div>` : ''}
+  `;
+  document.getElementById('drop-zone').style.display = 'none';
+}
+
+function clearFile() {
+  workbook = null; rawData = []; allFields = []; currentPivotParams = null;
+  document.getElementById('file-info-area').innerHTML = '';
+  document.getElementById('drop-zone').style.display = '';
+  document.getElementById('file-input').value = '';
+  document.getElementById('config-card').style.display = 'none';
+  document.getElementById('result-card').style.display = 'none';
+  document.getElementById('stat-area').style.display = 'none';
+  document.getElementById('table-filters').classList.remove('visible');
+}
+
+function loadSheet(sheetName) {
+  showLoading(true);
+  setTimeout(() => {
+    try {
+      const ws = workbook.Sheets[sheetName];
+      rawData = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      if (!rawData.length) { showToast('该工作表无数据'); showLoading(false); return; }
+      allFields = Object.keys(rawData[0]);
+      renderConfig();
+      document.getElementById('config-card').style.display = '';
+      document.getElementById('result-card').style.display = 'none';
+      document.getElementById('stat-area').style.display = 'none';
+      showToast(`已加载 ${rawData.length} 行数据，${allFields.length} 个字段`);
+    } catch(err) {
+      showToast('工作表加载失败：' + err.message);
+    } finally {
+      showLoading(false);
+    }
+  }, 50);
+}
+
+// ────────────────────────────────────────────────────────────
+//  渲染配置面板
+// ────────────────────────────────────────────────────────────
+function renderConfig() {
+  // 检测数字字段
+  const numFields = allFields.filter(f => rawData.slice(0,50).some(r => typeof r[f] === 'number'));
+
+  // 行维度
+  document.getElementById('row-fields').innerHTML = allFields.map(f =>
+    `<label class="field-chip chip-row">
+      <input type="checkbox" name="row-dim" value="${f}"> ${f}
+    </label>`
+  ).join('');
+
+  // 列维度
+  document.getElementById('col-fields').innerHTML = allFields.map(f =>
+    `<label class="field-chip chip-col">
+      <input type="checkbox" name="col-dim" value="${f}"> ${f}
+    </label>`
+  ).join('');
+
+  // 值字段（优先数字）
+  const valFields = numFields.length ? numFields : allFields;
+  document.getElementById('val-field').innerHTML = valFields.map(f =>
+    `<option value="${f}">${f}</option>`
+  ).join('');
+
+  // 清除筛选
+  document.getElementById('filter-area').innerHTML =
+    '<button id="add-filter-btn" onclick="addFilter()">+ 添加筛选条件</button>';
+  filterCount = 0;
+
+  // chip 选中态联动
+  document.querySelectorAll('.field-chip input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', function() {
+      this.closest('.field-chip').classList.toggle('active', this.checked);
+    });
+  });
+}
+
+function resetConfig() {
+  document.querySelectorAll('input[name="row-dim"], input[name="col-dim"]').forEach(cb => {
+    cb.checked = false;
+    cb.closest('.field-chip').classList.remove('active');
+  });
+  document.getElementById('agg-func').value = 'sum';
+  document.getElementById('filter-area').innerHTML =
+    '<button id="add-filter-btn" onclick="addFilter()">+ 添加筛选条件</button>';
+  filterCount = 0; currentPivotParams = null;
+  document.getElementById('result-card').style.display = 'none';
+  document.getElementById('stat-area').style.display = 'none';
+  document.getElementById('table-filters').classList.remove('visible');
+}
+
+// ────────────────────────────────────────────────────────────
+//  筛选条件
+// ────────────────────────────────────────────────────────────
+function addFilter() {
+  filterCount++;
+  const id = `filt-${filterCount}`;
+  const isNum = f => rawData.slice(0,50).some(r => typeof r[f] === 'number');
+
+  const div = document.createElement('div');
+  div.className = 'filter-item';
+  div.id = id;
+  div.innerHTML = `
+    <label>字段：</label>
+    <select onchange="updateFilterInput('${id}', this.value)" style="min-width:100px">
+      ${allFields.map(f => `<option value="${f}">${f}</option>`).join('')}
+    </select>
+    <span id="${id}-input-wrap"></span>
+    <button class="rm-filter" onclick="document.getElementById('${id}').remove()">×</button>
+  `;
+  document.getElementById('add-filter-btn').before(div);
+  updateFilterInput(id, allFields[0]);
+}
+
+function updateFilterInput(id, field) {
+  const wrap = document.getElementById(`${id}-input-wrap`);
+  const isNum = rawData.slice(0,50).some(r => typeof r[field] === 'number');
+  if (isNum) {
+    const vals = rawData.map(r => r[field]).filter(v => v !== '' && v != null);
+    const mn = Math.min(...vals), mx = Math.max(...vals);
+    wrap.innerHTML = `
+      <input type="number" id="${id}-min" placeholder="最小值" value="${mn}" style="width:90px">
+      <span style="font-size:12px;color:#6b7280">~</span>
+      <input type="number" id="${id}-max" placeholder="最大值" value="${mx}" style="width:90px">
+    `;
+  } else {
+    const uniq = [...new Set(rawData.map(r => String(r[field])))].sort().slice(0, 300);
+    wrap.innerHTML = `
+      <select id="${id}-val" multiple style="min-width:160px;max-height:80px;font-size:12px">
+        ${uniq.map(v => `<option value="${v}" selected>${v}</option>`).join('')}
+      </select>
+      <span style="font-size:11px;color:#9ca3af">（Ctrl多选）</span>
+    `;
+  }
+}
+
+function getFilters() {
+  const filters = [];
+  document.querySelectorAll('.filter-item').forEach(div => {
+    const id = div.id;
+    const field = div.querySelector('select').value;
+    const isNum = rawData.slice(0,50).some(r => typeof r[field] === 'number');
+    if (isNum) {
+      const mn = parseFloat(document.getElementById(`${id}-min`)?.value);
+      const mx = parseFloat(document.getElementById(`${id}-max`)?.value);
+      if (!isNaN(mn) || !isNaN(mx)) filters.push({ field, type: 'num', min: mn, max: mx });
+    } else {
+      const sel = document.getElementById(`${id}-val`);
+      if (sel) {
+        const vals = [...sel.selectedOptions].map(o => o.value);
+        filters.push({ field, type: 'str', vals });
+      }
+    }
+  });
+  return filters;
+}
+
+function applyFilters(data, filters) {
+  return data.filter(row => filters.every(f => {
+    const v = row[f.field];
+    if (f.type === 'num') {
+      const n = Number(v);
+      if (!isNaN(f.min) && n < f.min) return false;
+      if (!isNaN(f.max) && n > f.max) return false;
+      return true;
+    } else {
+      return f.vals.includes(String(v));
+    }
+  }));
+}
+
+// ────────────────────────────────────────────────────────────
+//  聚合函数
+// ────────────────────────────────────────────────────────────
+function aggregate(vals, func) {
+  const nums = vals.map(Number).filter(n => !isNaN(n));
+  if (!nums.length) return func === 'count' ? vals.length : null;
+  switch (func) {
+    case 'sum':   return nums.reduce((a,b) => a+b, 0);
+    case 'count': return vals.length;
+    case 'avg':   return nums.reduce((a,b) => a+b, 0) / nums.length;
+    case 'max':   return Math.max(...nums);
+    case 'min':   return Math.min(...nums);
+  }
+}
+
+// ────────────────────────────────────────────────────────────
+//  构建透视表
+// ────────────────────────────────────────────────────────────
+function buildPivot() {
+  const rowDims = [...document.querySelectorAll('input[name="row-dim"]:checked')].map(c => c.value);
+  const colDims = [...document.querySelectorAll('input[name="col-dim"]:checked')].map(c => c.value);
+  const valField = document.getElementById('val-field').value;
+  const aggFunc  = document.getElementById('agg-func').value;
+
+  if (!rowDims.length && !colDims.length) { showToast('请至少选择一个行维度或列维度'); return; }
+  if (!valField) { showToast('请选择值字段'); return; }
+
+  showLoading(true);
+  setTimeout(() => {
+    try {
+      const preFilters = getFilters(); // 配置区筛选条件
+      const aggLabel = { sum:'求和', count:'计数', avg:'平均值', max:'最大值', min:'最小值' }[aggFunc];
+
+      // 保存参数供列筛选变化时复用
+      currentPivotParams = { rowDims, colDims, valField, aggFunc, aggLabel, preFilters };
+
+      // 先渲染列筛选控件（基于全量原始数据）
+      renderTableFilters();
+
+      // 应用配置区筛选 + 列筛选
+      const preFiltered = applyFilters(rawData, preFilters);
+      const data = applyTableFilters(preFiltered);
+      if (!data.length) { showToast('筛选后无数据'); showLoading(false); return; }
+
+      // 构建分组 map: rowKey → colKey → [values]
+      const rowKeyFn = r => rowDims.length ? rowDims.map(d => String(r[d] ?? '')).join('\x00') : '__ALL__';
+      const colKeyFn = r => colDims.length ? colDims.map(d => String(r[d] ?? '')).join('\x00') : '__ALL__';
+
+      const groupMap = new Map(); // rowKey → Map(colKey → vals[])
+      const rowKeySet = new Map(); // rowKey → rowVals[]
+      const colKeySet = new Map(); // colKey → colVals[]
+
+      data.forEach(r => {
+        const rk = rowKeyFn(r);
+        const ck = colKeyFn(r);
+        if (!groupMap.has(rk)) groupMap.set(rk, new Map());
+        const cm = groupMap.get(rk);
+        if (!cm.has(ck)) cm.set(ck, []);
+        cm.get(ck).push(r[valField]);
+        if (!rowKeySet.has(rk)) rowKeySet.set(rk, rowDims.map(d => String(r[d] ?? '')));
+        if (!colKeySet.has(ck)) colKeySet.set(ck, colDims.map(d => String(r[d] ?? '')));
+      });
+
+      // 排序
+      const sortedRowKeys = [...rowKeySet.keys()].sort();
+      const sortedColKeys = [...colKeySet.keys()].sort();
+
+      // 渲染
+      renderTable(rowDims, colDims, valField, aggFunc, aggLabel,
+        sortedRowKeys, sortedColKeys, rowKeySet, colKeySet, groupMap, data);
+
+      // 统计
+      renderStats(data, valField, aggFunc, aggLabel, sortedRowKeys.length, sortedColKeys.length);
+
+      document.getElementById('result-card').style.display = '';
+      document.getElementById('stat-area').style.display = '';
+      document.getElementById('result-info').textContent =
+        `共 ${sortedRowKeys.length} 行 × ${sortedColKeys.length || 1} 列（${data.length} 条记录）`;
+    } catch(err) {
+      showToast('生成失败：' + err.message);
+      console.error(err);
+    } finally {
+      showLoading(false);
+    }
+  }, 50);
+}
+
+// ────────────────────────────────────────────────────────────
+//  渲染表格
+// ────────────────────────────────────────────────────────────
+function renderTable(rowDims, colDims, valField, aggFunc, aggLabel,
+    sortedRowKeys, sortedColKeys, rowKeySet, colKeySet, groupMap, data) {
+
+  const noCol = colDims.length === 0;
+  const noRow = rowDims.length === 0;
+
+  // ── 列头 ──
+  let thead = '<thead>';
+  if (!noCol && colDims.length > 1) {
+    // 多级列头：每一层一行
+    colDims.forEach((dim, di) => {
+      thead += '<tr>';
+      // 行头占位
+      rowDims.forEach(() => thead += `<th rowspan="${colDims.length}" style="${di===0?'':'display:none'}"></th>`);
+      if (di === 0 && rowDims.length === 0) thead += `<th rowspan="${colDims.length}"></th>`;
+
+      // 合并同值列头
+      let prev = null, span = 0;
+      const cells = [];
+      sortedColKeys.forEach(ck => {
+        const v = colKeySet.get(ck)[di];
+        if (v === prev) { span++; cells[cells.length-1].span = span; }
+        else { prev = v; span = 1; cells.push({ v, span }); }
+      });
+      cells.forEach(c => thead += `<th colspan="${c.span}">${c.v}</th>`);
+      thead += `<th>合计</th></tr>`;
+    });
+  } else {
+    thead += '<tr>';
+    rowDims.forEach(d => thead += `<th>${d}</th>`);
+    if (noRow) thead += `<th>${valField}</th>`;
+    if (noCol) {
+      thead += `<th>${valField}（${aggLabel}）</th>`;
+    } else {
+      sortedColKeys.forEach(ck => thead += `<th>${colKeySet.get(ck).join(' / ')}</th>`);
+      thead += `<th>合计</th>`;
+    }
+    thead += '</tr>';
+  }
+  thead += '</thead>';
+
+  // ── 行数据 ──
+  let tbody = '<tbody>';
+  const grandTotals = new Map(); // colKey → vals[]
+
+  sortedRowKeys.forEach(rk => {
+    const colMap = groupMap.get(rk);
+    const rowVals = rowKeySet.get(rk);
+    tbody += '<tr>';
+    // 行头单元格
+    if (noRow) {
+      tbody += `<td class="row-header">${valField}</td>`;
+    } else {
+      rowVals.forEach(v => tbody += `<td class="row-header">${v}</td>`);
+    }
+    // 数据列
+    let rowTotal = [];
+    if (noCol) {
+      const vals = colMap.get('__ALL__') || [];
+      const agg = aggregate(vals, aggFunc);
+      tbody += `<td>${fmtNum(agg)}</td>`;
+    } else {
+      sortedColKeys.forEach(ck => {
+        const vals = colMap.get(ck) || [];
+        const agg = aggregate(vals, aggFunc);
+        tbody += `<td>${fmtNum(agg)}</td>`;
+        // 累积合计
+        if (!grandTotals.has(ck)) grandTotals.set(ck, []);
+        if (vals.length) grandTotals.get(ck).push(...vals);
+        rowTotal.push(...vals);
+      });
+      const rt = aggregate(rowTotal, aggFunc);
+      tbody += `<td class="total-cell">${fmtNum(rt)}</td>`;
+    }
+    tbody += '</tr>';
+  });
+
+  // ── 合计行 ──
+  if (!noCol) {
+    tbody += '<tr class="total-row">';
+    const span = Math.max(rowDims.length, 1);
+    tbody += `<td class="row-header" colspan="${span}">合计</td>`;
+    let grandTotal = [];
+    sortedColKeys.forEach(ck => {
+      const vals = grandTotals.get(ck) || [];
+      const agg = aggregate(vals, aggFunc);
+      tbody += `<td>${fmtNum(agg)}</td>`;
+      grandTotal.push(...vals);
+    });
+    tbody += `<td class="total-cell">${fmtNum(aggregate(grandTotal, aggFunc))}</td>`;
+    tbody += '</tr>';
+  }
+  tbody += '</tbody>';
+
+  document.getElementById('table-wrap').innerHTML =
+    `<table id="pivot-table">${thead}${tbody}</table>`;
+}
+
+// ────────────────────────────────────────────────────────────
+//  统计卡片
+// ────────────────────────────────────────────────────────────
+function renderStats(data, valField, aggFunc, aggLabel, rowCount, colCount) {
+  const vals = data.map(r => r[valField]).filter(v => typeof v === 'number');
+  const total = vals.reduce((a,b) => a+b, 0);
+  const avg = vals.length ? total / vals.length : 0;
+  document.getElementById('stat-cards').innerHTML = `
+    <div class="stat-card"><div class="sv">${data.length.toLocaleString()}</div><div class="sl">筛选后记录数</div></div>
+    <div class="stat-card"><div class="sv">${rowCount}</div><div class="sl">透视行数</div></div>
+    <div class="stat-card"><div class="sv">${colCount || 1}</div><div class="sl">透视列数</div></div>
+    <div class="stat-card"><div class="sv">${fmtNum(total)}</div><div class="sl">${valField} 总计</div></div>
+    <div class="stat-card"><div class="sv">${fmtNum(Math.round(avg * 100) / 100)}</div><div class="sl">${valField} 平均值</div></div>
+  `;
+}
+
+// ────────────────────────────────────────────────────────────
+//  列筛选（表格上方，基于原始数据重新计算透视）
+// ────────────────────────────────────────────────────────────
+function renderTableFilters() {
+  const body = document.getElementById('tf-body');
+  body.innerHTML = '';
+  allFields.forEach(field => {
+    const isNum = rawData.slice(0, 50).some(r => typeof r[field] === 'number');
+    const item = document.createElement('div');
+    item.className = 'tf-item';
+    if (isNum) {
+      const vals = rawData.map(r => r[field]).filter(v => v !== '' && v != null).map(Number);
+      const mn = Math.min(...vals), mx = Math.max(...vals);
+      item.innerHTML = `
+        <label title="${field}">${field}</label>
+        <div class="tf-num-wrap">
+          <input type="number" id="tf-${field}-min" data-field="${field}" data-role="min"
+            placeholder="${mn}" value="${mn}" step="any" oninput="onTableFilterChange()">
+          <span>~</span>
+          <input type="number" id="tf-${field}-max" data-field="${field}" data-role="max"
+            placeholder="${mx}" value="${mx}" step="any" oninput="onTableFilterChange()">
+        </div>`;
+    } else {
+      const uniq = [...new Set(rawData.map(r => String(r[field])))].sort().slice(0, 500);
+      item.innerHTML = `
+        <label title="${field}">${field}</label>
+        <select id="tf-${field}" data-field="${field}" onchange="onTableFilterChange()">
+          <option value="__ALL__">全部</option>
+          ${uniq.map(v => `<option value="${v}">${v}</option>`).join('')}
+        </select>`;
+    }
+    body.appendChild(item);
+  });
+
+  const el = document.getElementById('table-filters');
+  el.classList.add('visible');
+  updateTfActiveCount();
+}
+
+function toggleTableFilters() {
+  tfCollapsed = !tfCollapsed;
+  document.getElementById('tf-body').classList.toggle('collapsed', tfCollapsed);
+  document.getElementById('tf-toggle-label').textContent = tfCollapsed ? '展开 ▼' : '收起 ▲';
+}
+
+function getTableFilters() {
+  const filters = [];
+  allFields.forEach(field => {
+    const isNum = rawData.slice(0, 50).some(r => typeof r[field] === 'number');
+    if (isNum) {
+      const minEl = document.getElementById(`tf-${field}-min`);
+      const maxEl = document.getElementById(`tf-${field}-max`);
+      if (!minEl) return;
+      const mn = parseFloat(minEl.value), mx = parseFloat(maxEl.value);
+      const allVals = rawData.map(r => r[field]).filter(v => v !== '' && v != null).map(Number);
+      const origMin = Math.min(...allVals), origMax = Math.max(...allVals);
+      if (mn !== origMin || mx !== origMax) {
+        filters.push({ field, type: 'num', min: mn, max: mx });
+        minEl.classList.add('active'); maxEl.classList.add('active');
+      } else {
+        minEl.classList.remove('active'); maxEl.classList.remove('active');
+      }
+    } else {
+      const sel = document.getElementById(`tf-${field}`);
+      if (!sel) return;
+      if (sel.value !== '__ALL__') {
+        filters.push({ field, type: 'str', vals: [sel.value] });
+        sel.classList.add('active');
+      } else {
+        sel.classList.remove('active');
+      }
+    }
+  });
+  return filters;
+}
+
+function updateTfActiveCount() {
+  const filters = getTableFilters();
+  const el = document.getElementById('tf-active-count');
+  el.textContent = filters.length ? `（${filters.length} 个生效）` : '';
+}
+
+function applyTableFilters(data) {
+  const filters = getTableFilters();
+  return applyFilters(data, filters);
+}
+
+function onTableFilterChange() {
+  updateTfActiveCount();
+  if (!currentPivotParams) return;
+  rebuildWithTableFilters();
+}
+
+function rebuildWithTableFilters() {
+  const p = currentPivotParams;
+  const preFiltered = applyFilters(rawData, p.preFilters); // 配置区筛选
+  const data = applyTableFilters(preFiltered);             // 列筛选
+  if (!data.length) {
+    document.getElementById('table-wrap').innerHTML =
+      '<div class="empty-state"><p>当前筛选条件下无数据</p></div>';
+    document.getElementById('result-info').textContent = '无数据';
+    return;
+  }
+  const rowKeyFn = r => p.rowDims.length ? p.rowDims.map(d => String(r[d] ?? '')).join('\x00') : '__ALL__';
+  const colKeyFn = r => p.colDims.length ? p.colDims.map(d => String(r[d] ?? '')).join('\x00') : '__ALL__';
+  const groupMap = new Map(), rowKeySet = new Map(), colKeySet = new Map();
+  data.forEach(r => {
+    const rk = rowKeyFn(r), ck = colKeyFn(r);
+    if (!groupMap.has(rk)) groupMap.set(rk, new Map());
+    const cm = groupMap.get(rk);
+    if (!cm.has(ck)) cm.set(ck, []);
+    cm.get(ck).push(r[p.valField]);
+    if (!rowKeySet.has(rk)) rowKeySet.set(rk, p.rowDims.map(d => String(r[d] ?? '')));
+    if (!colKeySet.has(ck)) colKeySet.set(ck, p.colDims.map(d => String(r[d] ?? '')));
+  });
+  const sortedRowKeys = [...rowKeySet.keys()].sort();
+  const sortedColKeys = [...colKeySet.keys()].sort();
+  renderTable(p.rowDims, p.colDims, p.valField, p.aggFunc, p.aggLabel,
+    sortedRowKeys, sortedColKeys, rowKeySet, colKeySet, groupMap, data);
+  renderStats(data, p.valField, p.aggFunc, p.aggLabel, sortedRowKeys.length, sortedColKeys.length);
+  document.getElementById('result-info').textContent =
+    `共 ${sortedRowKeys.length} 行 × ${sortedColKeys.length || 1} 列（${data.length} 条记录）`;
+  document.getElementById('search-input').value = '';
+}
+
+function resetTableFilters() {
+  allFields.forEach(field => {
+    const isNum = rawData.slice(0, 50).some(r => typeof r[field] === 'number');
+    if (isNum) {
+      const vals = rawData.map(r => r[field]).filter(v => v !== '' && v != null).map(Number);
+      const minEl = document.getElementById(`tf-${field}-min`);
+      const maxEl = document.getElementById(`tf-${field}-max`);
+      if (minEl) { minEl.value = Math.min(...vals); minEl.classList.remove('active'); }
+      if (maxEl) { maxEl.value = Math.max(...vals); maxEl.classList.remove('active'); }
+    } else {
+      const sel = document.getElementById(`tf-${field}`);
+      if (sel) { sel.value = '__ALL__'; sel.classList.remove('active'); }
+    }
+  });
+  updateTfActiveCount();
+  if (currentPivotParams) rebuildWithTableFilters();
+}
+
+// ────────────────────────────────────────────────────────────
+//  搜索过滤（透视表行文本搜索）
+// ────────────────────────────────────────────────────────────
+function filterTable() {
+  const kw = document.getElementById('search-input').value.trim().toLowerCase();
+  const rows = document.querySelectorAll('#pivot-table tbody tr:not(.total-row)');
+  let vis = 0;
+  rows.forEach(tr => {
+    const txt = tr.textContent.toLowerCase();
+    const show = !kw || txt.includes(kw);
+    tr.classList.toggle('hidden', !show);
+    if (show) vis++;
+  });
+  const total = rows.length;
+  document.getElementById('result-info').textContent = kw
+    ? `显示 ${vis} / ${total} 行（搜索：${kw}）`
+    : `共 ${total} 行`;
+}
+
+// ────────────────────────────────────────────────────────────
+//  下载 Excel
+// ────────────────────────────────────────────────────────────
+function downloadExcel() {
+  const tbl = document.getElementById('pivot-table');
+  if (!tbl) { showToast('请先生成透视表'); return; }
+
+  // 收集可见行（含表头）
+  const rows = [];
+  // 表头
+  tbl.querySelectorAll('thead tr').forEach(tr => {
+    const row = [];
+    tr.querySelectorAll('th').forEach(th => {
+      const cs = parseInt(th.getAttribute('colspan') || 1);
+      const rs = parseInt(th.getAttribute('rowspan') || 1);
+      row.push({ v: th.textContent, cs, rs });
+    });
+    rows.push(row);
+  });
+  // 数据行（过滤隐藏）
+  tbl.querySelectorAll('tbody tr:not(.hidden)').forEach(tr => {
+    const row = [];
+    tr.querySelectorAll('td').forEach(td => row.push({ v: td.textContent.trim(), cs: 1, rs: 1 }));
+    rows.push(row);
+  });
+
+  // 用 SheetJS 从 table DOM 直接转（最简方式，保留合并）
+  const ws = XLSX.utils.table_to_sheet(tbl, { raw: false });
+
+  // 删除隐藏行（搜索过滤的行）
+  const hiddenRows = new Set();
+  let ri = 0;
+  tbl.querySelectorAll('thead tr').forEach(() => ri++);
+  tbl.querySelectorAll('tbody tr').forEach((tr, i) => {
+    if (tr.classList.contains('hidden')) hiddenRows.add(ri + i);
+  });
+
+  const wb2 = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb2, ws, '透视表');
+
+  // 追加原始数据
+  const wsRaw = XLSX.utils.json_to_sheet(rawData);
+  XLSX.utils.book_append_sheet(wb2, wsRaw, '原始数据');
+
+  XLSX.writeFile(wb2, `透视表_${new Date().toLocaleDateString('zh-CN').replace(/\//g,'-')}.xlsx`);
+  showToast('Excel 已下载');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+import{o,c as t,u as r}from"./index-OI1DHzoh.js";const s=["src"],i={__name:"AboutView",setup(c){const e=new URL("/pivot_tool.html",import.meta.url).href;return(l,n)=>(o(),t("iframe",{src:r(e),style:{width:"100%",height:"100%",border:"none",display:"block"}},null,8,s))}};export{i as default};
